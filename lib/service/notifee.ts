@@ -326,8 +326,19 @@ async function scheduleAll(days: WaktuSolat[], zone: Zone) {
   const ids = await notifee.getTriggerNotificationIds();
   const existing = new Set(ids);
 
-  // Schedule first, cancel after: a run cut short (background time limit)
-  // then leaves extra reminders rather than missing ones.
+  // Anything not wanted goes, including ids in an older format: the app
+  // schedules nothing else.
+  // Cancel unwanted reminders first, in one call, then schedule. Scheduling
+  // takes a while (up to 59 reminders on iOS), and iOS suspends the app
+  // seconds after the user leaves it: scheduling first left a run cut short
+  // with the previous zone's reminders, which then fired (user back in KL
+  // from Seremban got a Seremban reminder, 2026-12-14). A run cut short now
+  // leaves missing reminders, filled in by the next run, never wrong ones.
+  const unwanted = ids.filter((id) => !wanted.has(id) && id !== wantedNudge);
+  if (unwanted.length > 0) {
+    await notifee.cancelTriggerNotifications(unwanted);
+  }
+
   for (const [id, { waktuSolat, waktu }] of wanted) {
     if (!existing.has(id)) {
       await scheduleWaktuSolatNotification(waktuSolat, zone, waktu, lang);
@@ -339,13 +350,5 @@ async function scheduleAll(days: WaktuSolat[], zone: Zone) {
   );
   if (nudgeAt !== null && wantedNudge && !existing.has(wantedNudge)) {
     await scheduleNudge(nudgeAt, lang);
-  }
-
-  // Anything not wanted goes, including ids in an older format: the app
-  // schedules nothing else.
-  for (const id of ids) {
-    if (!wanted.has(id) && id !== wantedNudge) {
-      await notifee.cancelTriggerNotification(id);
-    }
   }
 }
